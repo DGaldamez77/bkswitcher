@@ -11,6 +11,7 @@ import ServiceManagement
 /// | Recreate Last Background   | `bkswitcher -r`       |
 /// | Current Images…            | `--current-images`    |
 /// | Configuration…             | `--config`            |
+/// | Photo History…             | `--history`           |
 /// | Auto Refresh               | `--loop`              |
 ///
 /// Plus **Launch at Login**, which registers the app as a login item (app bundle only).
@@ -29,6 +30,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private var refreshTimer: Timer?
     private var configController: ConfigWindowController?
     private var imagesController: CurrentImagesWindowController?
+    private var historyController: PhotoHistoryWindowController?
 
     private var autoRefreshEnabled: Bool {
         get { UserDefaults.standard.object(forKey: Self.autoRefreshDefaultsKey) as? Bool ?? true }
@@ -71,6 +73,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         menu.addItem(item("Current Images…", #selector(showCurrentImages), key: "i"))
+        menu.addItem(item("Photo History…", #selector(showPhotoHistory), key: "y"))
         menu.addItem(item("Configuration…", #selector(showConfiguration), key: ","))
         menu.addItem(item("Open Output Folder", #selector(openOutputFolder)))
         menu.addItem(.separator())
@@ -153,6 +156,20 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         } catch {
             showAlert(title: "No current images", message: error.localizedDescription)
         }
+    }
+
+    @objc private func showPhotoHistory() {
+        if let historyController {
+            historyController.bringToFront()
+            return
+        }
+        let outputDirectory = (try? AppConfig.loadForEditing())?.resolvedOutputDirectoryURL()
+        let controller = PhotoHistoryWindowController(outputDirectory: outputDirectory) { [weak self] in
+            self?.historyController = nil
+        }
+        historyController = controller
+        NSApp.activate(ignoringOtherApps: true)
+        controller.show()
     }
 
     @objc private func showConfiguration() {
@@ -274,6 +291,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
                 } else {
                     self.lastError = nil
                     self.lastUpdated = Date()
+                    self.historyController?.reload()
                 }
                 self.updateIcon()
             }

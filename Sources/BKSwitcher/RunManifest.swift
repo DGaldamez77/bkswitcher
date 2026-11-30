@@ -188,6 +188,25 @@ struct RunManifest: Codable {
         return decoder
     }
 
+    /// Every decodable manifest in `directory`, in no particular order. Unreadable files are skipped.
+    static func loadAll(in directory: URL) -> [RunManifest] {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+        return entries
+            .filter { $0.lastPathComponent.hasSuffix(filenameSuffix) }
+            .compactMap { url -> RunManifest? in
+                guard let data = try? Data(contentsOf: url) else {
+                    return nil
+                }
+                return try? decoder.decode(RunManifest.self, from: data)
+            }
+    }
+
     func write(in directory: URL) throws -> URL {
         let destination = RunManifest.url(in: directory, stamp: stamp)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -199,24 +218,7 @@ struct RunManifest: Codable {
     /// `generatedAt` so a corrupt or partially written file falls through to the prior run instead
     /// of failing the whole command.
     static func loadLatest(in directory: URL) throws -> RunManifest {
-        let fileManager = FileManager.default
-        guard let entries = try? fileManager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else {
-            throw RunManifestError.noPreviousRun(directory)
-        }
-
-        let manifests = entries
-            .filter { $0.lastPathComponent.hasSuffix(filenameSuffix) }
-            .compactMap { url -> RunManifest? in
-                guard let data = try? Data(contentsOf: url) else {
-                    return nil
-                }
-                return try? decoder.decode(RunManifest.self, from: data)
-            }
-            .sorted { $0.generatedAt > $1.generatedAt }
+        let manifests = loadAll(in: directory).sorted { $0.generatedAt > $1.generatedAt }
 
         guard let latest = manifests.first else {
             throw RunManifestError.noPreviousRun(directory)

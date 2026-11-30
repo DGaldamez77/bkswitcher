@@ -29,6 +29,7 @@ func printUsage() {
           bkswitcher --config        Open a window to review and edit all settings
           bkswitcher --current-images
                                      Open a window showing the photos used in the current background
+          bkswitcher --history       Open a window showing every photo used in past backgrounds, newest first
           bkswitcher --menubar       Run as a menu bar app (the default when launched as BKSwitcher.app)
           bkswitcher --help          Show this help
         """
@@ -225,6 +226,8 @@ func runCycle(
     logInfo("Using output directory: \(outputDirectory.path)")
 
     let selected: [PhotosLibrarySelection]
+    // Only set for new selections (not -r), which are recorded in the photo history.
+    var newSelectionResult: PhotoSelectionResult?
     let layoutSeed: UInt64
     let tileGap: Double
     let pictureMarginPixels: Double
@@ -246,13 +249,21 @@ func runCycle(
     } else {
         let neededCount = config.imageCount
         let excludedAlbumCount = config.normalizedExcludedAlbumNames().count
-        logInfo("Selecting \(neededCount) photo(s) from Photos library (excluded albums: \(excludedAlbumCount)).")
-        selected = try PhotosLibraryCollector.randomPhotos(
+        let history = PhotoHistory.load(seedingFrom: outputDirectory)
+        logInfo("Selecting \(neededCount) photo(s) from Photos library (excluded albums: \(excludedAlbumCount), already shown this round: \(history.currentCycleAssetIDs.count)).")
+        let result = try PhotosLibraryCollector.randomPhotos(
             count: neededCount,
             excludedAlbumNames: config.normalizedExcludedAlbumNames(),
             allowedExtensions: config.allowedExtensionSet(),
+            alreadyUsedAssetIDs: history.currentCycleAssetIDs,
             stagingDirectory: stagingDirectory
         )
+        selected = result.selections
+        logInfo("\(result.unusedBeforePick) of \(result.eligibleCount) eligible photo(s) had not been shown this round.")
+        if result.startedNewCycle {
+            logInfo("Every eligible photo has now been shown; starting a new round of the photo history.")
+        }
+        newSelectionResult = result
         layoutSeed = UInt64.random(in: UInt64.min...UInt64.max)
         tileGap = config.tileGap
         pictureMarginPixels = config.pictureMarginPixels
@@ -313,6 +324,22 @@ func runCycle(
     )
     let manifestURL = try manifest.write(in: outputDirectory)
     logInfo("Saved run manifest: \(manifestURL.path)")
+    if let newSelectionResult {
+        do {
+            try PhotoHistory.recordRun(
+                selections: selected,
+                runStamp: stamp,
+                at: manifest.generatedAt,
+                startedNewCycle: newSelectionResult.startedNewCycle,
+                finishedPreviousRoundAssetIDs: newSelectionResult.finishedPreviousRoundAssetIDs,
+                outputDirectory: outputDirectory
+            )
+            logInfo("Recorded \(selected.count) photo(s) in photo history: \(PhotoHistory.fileURL.path)")
+        } catch {
+            // A history failure shouldn't stop the wallpaper from updating.
+            logInfo("Could not update photo history: \(error.localizedDescription)")
+        }
+    }
     let wallpaperSource = try prepareWallpaperSource(from: destination, in: outputDirectory, keep: retainedRunCount)
     logInfo("Prepared wallpaper source slot: \(wallpaperSource.path)")
     logInfo("Wallpaper slot inventory: \(wallpaperSlotCount(in: outputDirectory))/\(retainedRunCount)")
@@ -389,6 +416,11 @@ if arguments.contains("--current-images") {
         fputs("\(error.localizedDescription)\n", stderr)
         exit(1)
     }
+}
+
+if arguments.contains("--history") {
+    let outputDirectory = (try? AppConfig.loadForEditing())?.resolvedOutputDirectoryURL()
+    runPhotoHistoryWindow(outputDirectory: outputDirectory)
 }
 
 let shouldRecreateLastRun = arguments.contains("-r") || arguments.contains("--recreate")

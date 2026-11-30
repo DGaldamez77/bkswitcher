@@ -38,6 +38,7 @@ Opening `BKSwitcher.app` shows only an icon in the menu bar (no Dock icon). Its 
 | New Background | `bkswitcher` |
 | Recreate Last Background | `bkswitcher -r` |
 | Current Images… | `bkswitcher --current-images` |
+| Photo History… | `bkswitcher --history` |
 | Configuration… | `bkswitcher --config` |
 | Open Output Folder | opens `outputDirectory` |
 | Auto Refresh Every N Minutes | `bkswitcher --loop` (uses `refreshIntervalMinutes`; on by default, remembered between launches) |
@@ -68,6 +69,15 @@ swift run bkswitcher --current-images
 ```
 
 Opens a window with a thumbnail grid of every photo used in the most recent collage (the current background), each with its filename, date taken, and location. Click a photo (or its description) to copy its file name to the clipboard. Right-click for **Open in Photos**, **Open Exported Copy**, or **Show in Finder**. **Open Collage** opens the full collage image. Photos are read from the run's exported copies, so this window does not need Photos library access.
+
+## Photo history (no repeats)
+Every photo placed in a new background is recorded in `~/Library/Application Support/BKSwitcher/photo-history.json`. When picking photos for the next background, BKSwitcher skips photos already shown, just as it skips `excludedAlbums`, so you see your whole library before anything repeats. Once fewer unused photos remain than `imageCount`, the remaining ones are used and the rest are drawn at random, which starts a new round. Recreating a background with `-r` isn't recorded, since it doesn't pick new photos. The first time the history is read, it is filled in from the runs still in the output folder.
+
+```bash
+swift run bkswitcher --history
+```
+
+Opens a window listing every recorded photo, grouped by background from newest to oldest, with its thumbnail, file name, date taken and location. Click a photo to copy its file name; right-click to open it in Photos. **Clear History…** forgets everything so any photo can be picked again. Thumbnails for recent backgrounds come from their exported copies; older ones (whose copies have been pruned) come from the Photos library, so they appear only when the app showing the window already has Photos access.
 
 ## Edit settings in a window
 ```bash

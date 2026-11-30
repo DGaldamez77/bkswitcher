@@ -47,18 +47,37 @@ enum PhotosLibraryCollectorError: LocalizedError {
     }
 }
 
+/// Photos picked for a new background.
+struct PhotoSelectionResult {
+    let selections: [PhotosLibrarySelection]
+    /// True when there weren't enough not-yet-shown photos left, so a new round of the photo
+    /// history was started (see `PhotoHistory`).
+    let startedNewCycle: Bool
+    /// When a new round starts: the last unused photos of the previous round, which finish that
+    /// round and shouldn't also count against the new one.
+    let finishedPreviousRoundAssetIDs: Set<String>
+    /// Eligible photos not yet shown in the current round, before this pick.
+    let unusedBeforePick: Int
+    let eligibleCount: Int
+}
+
 struct PhotosLibraryCollector {
     private static let geocodeCacheLock = NSLock()
     private static var geocodeCache: [String: String] = [:]
     private static let geocodeCacheLimit = 2000
+    /// Picks `count` random photos, skipping excluded albums, disallowed file types and photos
+    /// already shown in the current round (`alreadyUsedAssetIDs`). When fewer unused photos remain
+    /// than needed, all of them are used and the rest are drawn at random from the others, which
+    /// starts a new round.
     static func randomPhotos(
         count: Int,
         excludedAlbumNames: [String],
         allowedExtensions: Set<String>,
+        alreadyUsedAssetIDs: Set<String> = [],
         stagingDirectory: URL
-    ) throws -> [PhotosLibrarySelection] {
+    ) throws -> PhotoSelectionResult {
         guard count > 0 else {
-            return []
+            return PhotoSelectionResult(selections: [], startedNewCycle: false, finishedPreviousRoundAssetIDs: [], unusedBeforePick: 0, eligibleCount: 0)
         }
 
         try ensureAuthorization()
@@ -69,8 +88,31 @@ struct PhotosLibraryCollector {
             throw PhotosLibraryCollectorError.noEligibleImagesFound
         }
 
-        let selectedAssets = pickRandomAssets(from: eligibleAssets, count: count)
-        return try exportAssets(selectedAssets, to: stagingDirectory)
+        let unused = eligibleAssets.filter { !alreadyUsedAssetIDs.contains($0.localIdentifier) }
+        let selectedAssets: [PHAsset]
+        let startedNewCycle: Bool
+        var finishedPreviousRound: Set<String> = []
+        if unused.count >= count {
+            selectedAssets = pickRandomAssets(from: unused, count: count)
+            startedNewCycle = false
+        } else {
+            // Not enough fresh photos: use every remaining one, then fill from the rest of the
+            // library at random. The fill photos open the next round.
+            let unusedIDs = Set(unused.map(\.localIdentifier))
+            let others = eligibleAssets.filter { !unusedIDs.contains($0.localIdentifier) }
+            let fill = pickRandomAssets(from: others.isEmpty ? eligibleAssets : others, count: count - unused.count)
+            selectedAssets = (unused + fill).shuffled()
+            startedNewCycle = true
+            finishedPreviousRound = unusedIDs
+        }
+
+        return PhotoSelectionResult(
+            selections: try exportAssets(selectedAssets, to: stagingDirectory),
+            startedNewCycle: startedNewCycle,
+            finishedPreviousRoundAssetIDs: finishedPreviousRound,
+            unusedBeforePick: unused.count,
+            eligibleCount: eligibleAssets.count
+        )
     }
 
     /// Re-exports a known set of assets, preserving the requested identifier order. Identifiers that

@@ -31,6 +31,9 @@ struct AppConfig: Codable {
     /// Feature flag selecting the new proportion-preserving, tightly-packed collage layout
     /// instead of the legacy cropped mosaic layout.
     var useOptimalCollageLayout: Bool
+    /// Photos album that "Add Images to Curated Album" (Current Images window) adds photos to.
+    /// Empty disables the feature.
+    var curatedAlbumName: String
 
     static let configDirectoryName = "BKSwitcher"
     static let configFileName = "config.json"
@@ -49,6 +52,7 @@ struct AppConfig: Codable {
         case pictureMarginPixels
         case pictureSpacingPixels
         case useOptimalCollageLayout
+        case curatedAlbumName
     }
 
     static var defaultValue: AppConfig {
@@ -62,7 +66,8 @@ struct AppConfig: Codable {
             allowDockRestart: false,
             pictureMarginPixels: 15,
             pictureSpacingPixels: 10,
-            useOptimalCollageLayout: true
+            useOptimalCollageLayout: true,
+            curatedAlbumName: ""
         )
     }
 
@@ -123,6 +128,12 @@ struct AppConfig: Codable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(self).write(to: destination, options: .atomic)
+    }
+
+    /// The curated album name, or nil when none is configured.
+    var normalizedCuratedAlbumName: String? {
+        let trimmed = curatedAlbumName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     func normalizedExcludedAlbumNames() -> [String] {
@@ -193,6 +204,7 @@ extension AppConfig {
         pictureMarginPixels = try container.decodeIfPresent(Double.self, forKey: .pictureMarginPixels) ?? 15
         pictureSpacingPixels = try container.decodeIfPresent(Double.self, forKey: .pictureSpacingPixels) ?? 10
         useOptimalCollageLayout = try container.decodeIfPresent(Bool.self, forKey: .useOptimalCollageLayout) ?? true
+        curatedAlbumName = try container.decodeIfPresent(String.self, forKey: .curatedAlbumName) ?? ""
     }
 
     func encode(to encoder: Encoder) throws {
@@ -207,5 +219,6 @@ extension AppConfig {
         try container.encode(pictureMarginPixels, forKey: .pictureMarginPixels)
         try container.encode(pictureSpacingPixels, forKey: .pictureSpacingPixels)
         try container.encode(useOptimalCollageLayout, forKey: .useOptimalCollageLayout)
+        try container.encode(curatedAlbumName, forKey: .curatedAlbumName)
     }
 }

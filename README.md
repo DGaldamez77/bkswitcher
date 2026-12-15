@@ -68,7 +68,9 @@ This creates:
 swift run bkswitcher --current-images
 ```
 
-Opens a window with a thumbnail grid of every photo used in the most recent collage (the current background), each with its filename, date taken, and location. Click a photo (or its description) to copy its file name to the clipboard. Right-click for **Open in Photos**, **Open Exported Copy**, or **Show in Finder**. **Open Collage** opens the full collage image. Photos are read from the run's exported copies, so this window does not need Photos library access.
+Opens a window with a thumbnail grid of every photo used in the most recent collage (the current background), each with its filename, date taken, and location. Click a photo (or its description) to copy its file name to the clipboard. Right-click for **Open in Photos**, **Open Exported Copy**, or **Show in Finder**. **Open Collage** opens the full collage image.
+
+**Add Images to Curated Album…** switches the window into selection mode: click photos to select them (or **Select All**), then **Done** adds them to the Photos album named in the `curatedAlbumName` setting (Configuration → Curated album). The album is created if it doesn't exist, and photos already in it are skipped. **Cancel** leaves without changes. The button is disabled until a curated album name is set. Adding to the album needs Photos access for the app showing the window. Photos are read from the run's exported copies, so this window does not need Photos library access.
 
 ## Photo history (no repeats)
 Every photo placed in a new background is recorded in `~/Library/Application Support/BKSwitcher/photo-history.json`. When picking photos for the next background, BKSwitcher skips photos already shown, just as it skips `excludedAlbums`, so you see your whole library before anything repeats. Once fewer unused photos remain than `imageCount`, the remaining ones are used and the rest are drawn at random, which starts a new round. Recreating a background with `-r` isn't recorded, since it doesn't pick new photos. The first time the history is read, it is filled in from the runs still in the output folder.
@@ -99,6 +101,7 @@ Opens a settings window showing every option below, with a short description of 
     "tif",
     "tiff"
   ],
+  "curatedAlbumName" : "Curated Backgrounds",
   "excludedAlbums" : [
     "Screenshots",
     "Wallpapers"
@@ -118,6 +121,7 @@ Set `imageCount` to how many photos should be used in each collage.
 Set `useOptimalCollageLayout` to `true` (default) for the proportion-preserving justified layout, or `false` for the legacy cropped mosaic layout.
 Set `pictureMarginPixels` to the white margin drawn around each photo in the optimal layout (also where the date/location text is printed).
 Set `pictureSpacingPixels` to the minimum black gap between neighboring framed photos in the optimal layout (default 10).
+Set `curatedAlbumName` to a Photos album name to enable **Add Images to Curated Album** in the Current Images window (empty disables it).
 Set `tileGap` to the pixel gap between photo tiles in the legacy mosaic layout.
 Set `allowDockRestart` to `true` only if you need the legacy `desktoppicture.db` fallback. It is `false` by default because applying that fallback requires restarting the Dock, and a Dock restart un-minimizes every minimized window. When enabled, BKSwitcher snapshots minimized windows before the restart and re-minimizes them afterwards (this needs Accessibility permission for the host app).
 

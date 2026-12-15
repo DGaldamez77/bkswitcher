@@ -11,6 +11,7 @@ final class ConfigFormModel: ObservableObject {
     @Published var excludedAlbums: String
     @Published var allowedExtensions: String
     @Published var useOptimalCollageLayout: Bool
+    @Published var curatedAlbumName: String
     @Published var pictureMarginPixels: String
     @Published var pictureSpacingPixels: String
     @Published var tileGap: String
@@ -23,6 +24,7 @@ final class ConfigFormModel: ObservableObject {
         excludedAlbums = config.excludedAlbums.joined(separator: "\n")
         allowedExtensions = config.allowedExtensions.joined(separator: ", ")
         useOptimalCollageLayout = config.useOptimalCollageLayout
+        curatedAlbumName = config.curatedAlbumName
         pictureMarginPixels = Self.format(config.pictureMarginPixels)
         pictureSpacingPixels = Self.format(config.pictureSpacingPixels)
         tileGap = Self.format(config.tileGap)
@@ -70,7 +72,8 @@ final class ConfigFormModel: ObservableObject {
             allowDockRestart: allowDockRestart,
             pictureMarginPixels: try double(pictureMarginPixels, "Picture margin"),
             pictureSpacingPixels: try double(pictureSpacingPixels, "Picture spacing"),
-            useOptimalCollageLayout: useOptimalCollageLayout
+            useOptimalCollageLayout: useOptimalCollageLayout,
+            curatedAlbumName: curatedAlbumName.trimmingCharacters(in: .whitespacesAndNewlines)
         )
         try config.validate()
         return config
@@ -117,6 +120,8 @@ struct ConfigFormView: View {
                     }
                     LabeledField("Allowed extensions", text: $model.allowedExtensions,
                                  help: "Comma-separated, e.g. jpg, png, heic.")
+                    LabeledField("Curated album", text: $model.curatedAlbumName,
+                                 help: "Photos album that Current Images adds selected photos to. Created if it doesn't exist. Leave empty to turn this off.")
                 }
 
                 Section("Schedule & output") {

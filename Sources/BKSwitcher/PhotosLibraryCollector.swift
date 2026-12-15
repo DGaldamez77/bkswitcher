@@ -24,6 +24,7 @@ enum PhotosLibraryCollectorError: LocalizedError {
     case accessDenied
     case noEligibleImagesFound
     case assetExportFailed(String, String)
+    case albumUnavailable(String)
 
     var errorDescription: String? {
         switch self {
@@ -43,6 +44,8 @@ enum PhotosLibraryCollectorError: LocalizedError {
             return "No eligible images found in Photos library after applying excludedAlbums and allowedExtensions."
         case .assetExportFailed(let assetID, let details):
             return "Failed to export photo asset \(assetID): \(details)"
+        case .albumUnavailable(let name):
+            return "Could not find or create the Photos album \u{201C}\(name)\u{201D}."
         }
     }
 }
@@ -59,6 +62,16 @@ struct PhotoSelectionResult {
     /// Eligible photos not yet shown in the current round, before this pick.
     let unusedBeforePick: Int
     let eligibleCount: Int
+}
+
+/// Outcome of adding photos to the curated album.
+struct AlbumAddResult {
+    let albumName: String
+    let added: Int
+    let alreadyInAlbum: Int
+    /// Photos no longer in the library (deleted since the background was made).
+    let missing: Int
+    let createdAlbum: Bool
 }
 
 struct PhotosLibraryCollector {
@@ -135,6 +148,62 @@ struct PhotosLibraryCollector {
 
         let orderedAssets = identifiers.compactMap { assetsByIdentifier[$0] }
         return try exportAssets(orderedAssets, to: stagingDirectory)
+    }
+
+    /// Adds the given photos to the user album named `albumName` (matched ignoring case), creating
+    /// the album if it doesn't exist. Photos already in it are skipped. Blocks; call off the main thread.
+    static func addAssets(withLocalIdentifiers identifiers: [String], toAlbumNamed albumName: String) throws -> AlbumAddResult {
+        try ensureAuthorization()
+
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
+        var found: [PHAsset] = []
+        assets.enumerateObjects { asset, _, _ in found.append(asset) }
+
+        let normalized = albumName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var album: PHAssetCollection?
+        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+            .enumerateObjects { collection, _, stop in
+                if collection.localizedTitle?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalized {
+                    album = collection
+                    stop.pointee = true
+                }
+            }
+
+        var createdAlbum = false
+        if album == nil {
+            var placeholderID: String?
+            try PHPhotoLibrary.shared().performChangesAndWait {
+                placeholderID = PHAssetCollectionChangeRequest
+                    .creationRequestForAssetCollection(withTitle: albumName)
+                    .placeholderForCreatedAssetCollection.localIdentifier
+            }
+            if let placeholderID {
+                album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [placeholderID], options: nil).firstObject
+            }
+            createdAlbum = true
+        }
+        guard let album else {
+            throw PhotosLibraryCollectorError.albumUnavailable(albumName)
+        }
+
+        var existing = Set<String>()
+        PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { asset, _, _ in
+            existing.insert(asset.localIdentifier)
+        }
+        let toAdd = found.filter { !existing.contains($0.localIdentifier) }
+        if !toAdd.isEmpty {
+            try PHPhotoLibrary.shared().performChangesAndWait {
+                PHAssetCollectionChangeRequest(for: album)?.addAssets(toAdd as NSArray)
+            }
+        }
+
+        return AlbumAddResult(
+            albumName: album.localizedTitle ?? albumName,
+            added: toAdd.count,
+            alreadyInAlbum: found.count - toAdd.count,
+            missing: Set(identifiers).count - found.count,
+            createdAlbum: createdAlbum
+        )
     }
 
     private static func ensureAuthorization() throws {

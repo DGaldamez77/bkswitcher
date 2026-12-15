@@ -25,11 +25,44 @@ struct CurrentImageItem: Identifiable {
     }
 }
 
+/// Selection state for "Add Images to Curated Album".
+final class CuratedSelectionModel: ObservableObject {
+    /// nil when no curated album is configured (the feature is disabled).
+    let albumName: String?
+    @Published var isSelecting = false
+    @Published var selected: Set<Int> = []
+    @Published var isAdding = false
+
+    init(albumName: String?) {
+        self.albumName = albumName
+    }
+
+    func toggle(_ id: Int) {
+        if selected.contains(id) {
+            selected.remove(id)
+        } else {
+            selected.insert(id)
+        }
+    }
+
+    func begin() {
+        selected = []
+        isSelecting = true
+    }
+
+    func end() {
+        selected = []
+        isSelecting = false
+    }
+}
+
 /// Window contents: a header describing the run, then a grid of every photo used in the collage.
 struct CurrentImagesView: View {
     let manifest: RunManifest
     let items: [CurrentImageItem]
     let collageURL: URL
+    @ObservedObject var selection: CuratedSelectionModel
+    let onAddToAlbum: ([CurrentImageItem]) -> Void
     let onClose: () -> Void
 
     private static let runDateFormatter: DateFormatter = {
@@ -42,18 +75,52 @@ struct CurrentImagesView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(items.count) photo\(items.count == 1 ? "" : "s") in the current background")
-                        .font(.headline)
-                    Text("Generated \(Self.runDateFormatter.string(from: manifest.generatedAt))  ·  Click a photo to copy its file name")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if selection.isSelecting {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Select photos to add to \u{201C}\(selection.albumName ?? "")\u{201D}")
+                            .font(.headline)
+                        Text("\(selection.selected.count) of \(items.count) selected  ·  Click photos to select or deselect them")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if selection.isAdding {
+                        ProgressView().controlSize(.small)
+                    }
+                    Button(selection.selected.count == items.count ? "Deselect All" : "Select All") {
+                        if selection.selected.count == items.count {
+                            selection.selected = []
+                        } else {
+                            selection.selected = Set(items.map(\.id))
+                        }
+                    }
+                    .disabled(selection.isAdding)
+                    Button("Cancel") { selection.end() }
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(selection.isAdding)
+                    Button("Done") {
+                        onAddToAlbum(items.filter { selection.selected.contains($0.id) })
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selection.selected.isEmpty || selection.isAdding)
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(items.count) photo\(items.count == 1 ? "" : "s") in the current background")
+                            .font(.headline)
+                        Text("Generated \(Self.runDateFormatter.string(from: manifest.generatedAt))  ·  Click a photo to copy its file name")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Add Images to Curated Album…") { selection.begin() }
+                        .disabled(selection.albumName == nil)
+                        .help(selection.albumName.map { "Choose photos to add to the \u{201C}\($0)\u{201D} album in Photos" }
+                              ?? "Set a curated album in Configuration to turn this on")
+                    Button("Open Collage") {
+                        NSWorkspace.shared.open(collageURL)
+                    }
+                    .disabled(!FileManager.default.fileExists(atPath: collageURL.path))
                 }
-                Spacer()
-                Button("Open Collage") {
-                    NSWorkspace.shared.open(collageURL)
-                }
-                .disabled(!FileManager.default.fileExists(atPath: collageURL.path))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -63,7 +130,12 @@ struct CurrentImagesView: View {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 16)], spacing: 16) {
                     ForEach(items) { item in
-                        CurrentImageCard(item: item)
+                        CurrentImageCard(
+                            item: item,
+                            isSelecting: selection.isSelecting,
+                            isSelected: selection.selected.contains(item.id),
+                            onToggleSelection: { selection.toggle(item.id) }
+                        )
                     }
                 }
                 .padding(16)
@@ -72,9 +144,13 @@ struct CurrentImagesView: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Close", action: onClose)
-                    .keyboardShortcut(.cancelAction)
-                    .keyboardShortcut(.defaultAction)
+                if selection.isSelecting {
+                    Button("Close", action: onClose)
+                } else {
+                    Button("Close", action: onClose)
+                        .keyboardShortcut(.cancelAction)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
             .padding(12)
         }
@@ -84,6 +160,9 @@ struct CurrentImagesView: View {
 
 private struct CurrentImageCard: View {
     let item: CurrentImageItem
+    let isSelecting: Bool
+    let isSelected: Bool
+    let onToggleSelection: () -> Void
     @State private var thumbnail: NSImage?
     @State private var isHovering = false
     @State private var showCopied = false
@@ -118,8 +197,17 @@ private struct CurrentImageCard: View {
             .frame(height: 190)
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.accentColor, lineWidth: isHovering ? 2 : 0)
+                    .stroke(Color.accentColor, lineWidth: isSelected ? 4 : (isHovering ? 2 : 0))
             )
+            .overlay(alignment: .topTrailing) {
+                if isSelecting {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.title2)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, isSelected ? Color.accentColor : Color.black.opacity(0.35))
+                        .padding(8)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if showCopied {
                     Text("File name copied")
@@ -146,8 +234,14 @@ private struct CurrentImageCard: View {
         }
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
-        .onTapGesture(perform: copyFileName)
-        .help("Click to copy \u{201C}\(item.fileName)\u{201D}")
+        .onTapGesture {
+            if isSelecting {
+                onToggleSelection()
+            } else {
+                copyFileName()
+            }
+        }
+        .help(isSelecting ? (isSelected ? "Click to deselect" : "Click to select") : "Click to copy \u{201C}\(item.fileName)\u{201D}")
         .contextMenu {
             Button("Copy File Name", action: copyFileName)
             Button("Open in Photos", action: openInPhotos)
@@ -204,11 +298,13 @@ final class CurrentImagesWindowController: NSObject, NSWindowDelegate {
     private let items: [CurrentImageItem]
     private let collageURL: URL
     private let onClose: () -> Void
+    private let selection: CuratedSelectionModel
     private var window: NSWindow?
 
     init(manifest: RunManifest, outputDirectory: URL, onClose: @escaping () -> Void) {
         self.manifest = manifest
         self.onClose = onClose
+        self.selection = CuratedSelectionModel(albumName: (try? AppConfig.loadForEditing())?.normalizedCuratedAlbumName)
         let photosDirectory = outputDirectory.appendingPathComponent("used-photos/\(manifest.stamp)", isDirectory: true)
         self.items = manifest.photos.enumerated().map { index, photo in
             CurrentImageItem(
@@ -225,6 +321,8 @@ final class CurrentImagesWindowController: NSObject, NSWindowDelegate {
             manifest: manifest,
             items: items,
             collageURL: collageURL,
+            selection: selection,
+            onAddToAlbum: { [weak self] items in self?.addToCuratedAlbum(items) },
             onClose: { [weak self] in self?.window?.close() }
         )
         let window = NSWindow(
@@ -240,6 +338,53 @@ final class CurrentImagesWindowController: NSObject, NSWindowDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         self.window = window
+    }
+
+    /// Adds the chosen photos to the curated album off the main thread, then reports the result.
+    /// The selection stays open if it fails, so the user can retry.
+    private func addToCuratedAlbum(_ items: [CurrentImageItem]) {
+        guard let albumName = selection.albumName, !items.isEmpty else {
+            return
+        }
+        selection.isAdding = true
+        let identifiers = items.map(\.photo.assetLocalIdentifier)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let outcome = Result { try PhotosLibraryCollector.addAssets(withLocalIdentifiers: identifiers, toAlbumNamed: albumName) }
+            DispatchQueue.main.async {
+                guard let self else {
+                    return
+                }
+                self.selection.isAdding = false
+                let alert = NSAlert()
+                switch outcome {
+                case .success(let result):
+                    self.selection.end()
+                    alert.messageText = result.added == 0
+                        ? "No new photos added to \u{201C}\(result.albumName)\u{201D}"
+                        : "Added \(result.added) photo\(result.added == 1 ? "" : "s") to \u{201C}\(result.albumName)\u{201D}"
+                    var details: [String] = []
+                    if result.createdAlbum {
+                        details.append("The album didn't exist, so it was created.")
+                    }
+                    if result.alreadyInAlbum > 0 {
+                        details.append("\(result.alreadyInAlbum) photo\(result.alreadyInAlbum == 1 ? " was" : "s were") already in the album.")
+                    }
+                    if result.missing > 0 {
+                        details.append("\(result.missing) photo\(result.missing == 1 ? " is" : "s are") no longer in your Photos library.")
+                    }
+                    alert.informativeText = details.joined(separator: " ")
+                case .failure(let error):
+                    alert.alertStyle = .warning
+                    alert.messageText = "Could not add photos to \u{201C}\(albumName)\u{201D}"
+                    alert.informativeText = error.localizedDescription
+                }
+                if let window = self.window {
+                    alert.beginSheetModal(for: window)
+                } else {
+                    alert.runModal()
+                }
+            }
+        }
     }
 
     /// Brings an already-open window back to the front.

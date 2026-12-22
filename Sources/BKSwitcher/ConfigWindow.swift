@@ -268,6 +268,8 @@ final class ConfigWindowController: NSObject, NSWindowDelegate {
         }
         didFinish = true
         onClose(didSave)
+        window?.releaseContentAfterClose()
+        window = nil
     }
 }
 
@@ -286,6 +288,19 @@ func runConfigWindow(config: AppConfig) -> Never {
     app.run()
     withExtendedLifetime(controller) {}
     exit(0)
+}
+
+extension NSWindow {
+    /// Releases a closed window's SwiftUI contents. Without this, AppKit keeps the closed window's
+    /// NSHostingView (its whole view tree, thumbnails and drawing buffers) alive, so memory grew
+    /// every time a window was opened and closed in the long-running menu bar app. Runs on the next
+    /// main-loop turn so the close finishes first.
+    func releaseContentAfterClose() {
+        DispatchQueue.main.async { [self] in
+            contentView = nil
+            delegate = nil
+        }
+    }
 }
 
 /// A minimal menu bar so standard shortcuts (copy/paste, select all, undo, close, quit) work in the

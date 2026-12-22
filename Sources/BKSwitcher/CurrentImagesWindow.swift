@@ -395,6 +395,8 @@ final class CurrentImagesWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         onClose()
+        window?.releaseContentAfterClose()
+        window = nil
     }
 }
 
